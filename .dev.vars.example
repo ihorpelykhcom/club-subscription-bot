@@ -1,0 +1,4 @@
+# Local secrets only; copy this file to .dev.vars and replace all values.
+BOT_TOKEN=your_club_bot_token
+WEBHOOK_SECRET=random_telegram_webhook_secret
+PAYMENT_API_TOKEN=pmk_live_your_project_token
