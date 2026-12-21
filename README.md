@@ -1,77 +1,158 @@
-# Club subscription bot
+# Club Subscription Bot
 
-Telegram membership bot built with Node.js, grammY, Cloudflare Workers and Cloudflare D1. It shares the **existing `salon-booking-db`** binding with `salon-booking-bot`; all its tables use the `club_` prefix.
+Paid community & subscription management Telegram bot with checkout, promo/gift codes, trial access, referrals, and analytics on Cloudflare Workers + D1.
 
-Sharing D1 avoids creating another database resource. Reads, writes, storage, and the database's single-threaded query capacity are shared, so this does not reduce usage quotas. See [Cloudflare D1 limits](https://developers.cloudflare.com/d1/platform/limits/) and [pricing](https://developers.cloudflare.com/d1/platform/pricing/).
+## Features
 
-## Project structure
+- Tariff catalog and payment gateway integration with webhook replay protection
+- Promo codes (`/promo`), one-time gift codes (`/gift`, `/redeem`), and 3-day free trial
+- Referral bonus days credited automatically after the first paid checkout
+- Invite link reissue with D1 concurrency locks and automated expiry reminders (cron)
+- Safe refund handling recomputing remaining subscription periods
+- Admin plan CRUD, financial analytics (MRR, conversion, revenue), CSV export, and retention survey
+
+## Tech Stack
+
+- **Runtime:** Cloudflare Workers (`compatibilityDate: 2026-12-06`)
+- **Language:** Strict TypeScript (`<= 200` lines per source module)
+- **Bot Framework:** [grammY](https://grammy.dev/)
+- **Database:** Cloudflare D1 (parameterized SQL)
+- **Tests:** Node.js native test runner (`node --test`)
+- **CI:** GitHub Actions (`.github/workflows/ci.yml`)
+- **Scheduled Trigger:** `0 * * * *`
+
+## Architecture
 
 ```text
-club-subscription-bot/
-├── migrations/1000_club_subscriptions.sql  # club_* D1 tables
-├── src/
-│   ├── app/                                 # Worker request handlers and bot wiring
-│   ├── config/                              # Worker environment validation
-│   ├── features/
-│   │   ├── access/                          # Single-use invites, joins, removal
-│   │   ├── admin/                           # Stats, search, payments, manual actions
-│   │   ├── payments/                        # Checkout adapter, webhook, payment state
-│   │   ├── plans/                           # Tariff selection and subscription screen
-│   │   └── subscriptions/                   # Renewal, expiry and scheduled messages
-│   ├── shared/                              # Date/price formatting and HMAC helpers
-│   └── index.js                             # Cloudflare Worker entrypoint
-├── cloudflare.config.ts                     # Worker and shared D1 binding
-└── seed.example.sql                         # Example tariffs
+src/
+├── app
+│   ├── create-bot.ts
+│   └── webhook.ts
+├── config
+│   └── env.ts
+├── features
+│   ├── access
+│   │   ├── handlers.ts
+│   │   ├── repository.ts
+│   │   ├── service.ts
+│   │   └── types.ts
+│   ├── admin
+│   │   ├── extra-handlers.ts
+│   │   ├── handlers.ts
+│   │   ├── repository.ts
+│   │   ├── service.ts
+│   │   └── views.ts
+│   ├── payments
+│   │   ├── gateway.ts
+│   │   ├── repository.ts
+│   │   └── service.ts
+│   ├── plans
+│   │   ├── extra-handlers.ts
+│   │   ├── handlers.ts
+│   │   ├── keyboards.ts
+│   │   ├── repository.ts
+│   │   └── service.ts
+│   ├── promos
+│   │   ├── math.ts
+│   │   └── repository.ts
+│   └── subscriptions
+│       ├── repository.ts
+│       └── service.ts
+├── shared
+│   ├── crypto.ts
+│   ├── html.ts
+│   ├── locks.ts
+│   ├── menu-labels.ts
+│   ├── notifications.ts
+│   ├── telegram.ts
+│   ├── time.ts
+│   └── types.ts
+└── index.ts
 ```
 
-Handlers deal with Telegram updates. Feature services apply subscription rules. Repositories own D1 queries. `src/app/create-bot.js` wires dependencies; `src/index.js` routes Telegram, payment, and scheduled events.
+## Environment Variables & Secrets
 
-## What is implemented
+Copy `.dev.vars.example` to `.dev.vars` for local development. **Never commit `.dev.vars` or real tokens.**
 
-- `/start`, tariff selection, subscription status, support, and single-use invite delivery.
-- A single current subscription per Telegram ID. Renewals extend from `max(ends_at, now)`.
-- Paymock checkout invoices, minor-unit currency conversion, idempotent payment activation, and manual review on mismatches.
-- Paymock callbacks are confirmed against the authenticated invoice-status API before they can activate or revoke access.
-- Hourly cron processing with 3-day/1-day reminder windows, notification de-duplication per expiry date, and expiry removal.
-- Reissue invite flow with a configurable cooldown; `chat_member` checks remove channel members without active access.
-- Admin allowlist, summary, subscriber list, user lookup, payment list, manual `/grant`, and `/kick` with audit rows.
-- Refunds revoke the subscription and channel access immediately.
+| Name | Type | Description |
+|---|---|---|
+| `BOT_TOKEN` | Secret | Required secret configured via Cloudflare Dashboard / `cf deploy --secrets-file` |
+| `WEBHOOK_SECRET` | Secret | Required secret configured via Cloudflare Dashboard / `cf deploy --secrets-file` |
+| `PAYMENT_API_TOKEN` | Secret | Required secret configured via Cloudflare Dashboard / `cf deploy --secrets-file` |
+| `BOT_ID` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `PUBLIC_URL` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `PAYMENT_API_BASE_URL` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `PAYMENT_PROVIDER` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `PAYMENT_CURRENCY` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `PAYMENT_CURRENCY_CODE` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `CLUB_CHAT_ID` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `CLUB_TITLE` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `CLUB_DESCRIPTION` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `SUPPORT_URL` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `ADMIN_IDS` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `TIME_ZONE` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `INVITE_REISSUE_MINUTES` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
+| `AUTO_KICK_ENABLED` | Var | Environment variable (set in `cloudflare.config.ts` or Cloudflare Dashboard) |
 
-Grace periods are not enabled. Refunds end access immediately, following the default in the supplied requirements.
+## Quick Start
 
-## Paymock payments
+**Prerequisites:** Node.js >= 22.18 and a Cloudflare account.
 
-The club bot creates invoices through `POST /api/merchant/invoice/create` and sends the customer to the returned `pageUrl`. It sends a project token in `X-Token`; use a project token (`pmk_live_…`) for this bot, not the account-wide MCP token (`pmk_usr_…`). Plan prices are stored and displayed in UAH, while the gateway converts them to Paymock's minor units (kopiykas) and uses currency code `980`.
+```bash
+npm install
+cp .dev.vars.example .dev.vars
+# Fill in your secrets in .dev.vars
+npm run typecheck
+npm test
+npm run dev
+```
 
-Paymock callbacks arrive at `POST /payments/webhook` with `invoiceId`, `status`, `amount`, `ccy`, and `reference`. The Paymock webhook documentation does not define a callback signature. The Worker therefore treats the callback only as a notification: it reads the invoice again through the authenticated status endpoint and checks the current status, amount, currency, invoice ID, and `club-payment-<id>` reference before changing subscription access. The browser return page is never treated as proof of payment.
+## Database Migrations
 
-Supported Paymock states are `success` (activate access), `failure` and `expired` (mark the attempt failed), and `reversed` (record refund and revoke access). Intermediate states (`created`, `processing`, `hold`) do not grant access.
+Migrations are stored in `migrations/`:
 
-## Cloudflare setup
+- `migrations/1000_club_subscriptions.sql`
+- `migrations/1001_club_enhancements.sql`
 
-1. Use Node.js 22.18+ and install dependencies with `npm install`.
-2. Use the existing shared D1 database `salon-booking-db` in region EEUR. All four bot projects point to its same database ID.
-3. This bot's `club_*` schema is already applied remotely and tracked in Wrangler's D1 migration history. For local development, apply only this bot's migration:
+Replace `YOUR_D1_DATABASE_ID` in `cloudflare.config.ts` and `package.json` (or configure the `DB` binding in the Cloudflare Dashboard), then run:
 
-   ```sh
-   npm run db:migrate:local
-   ```
+```bash
+npm run db:migrate:local
+npm run db:migrate:remote
+```
 
-4. Copy `.dev.vars.example` to `.dev.vars` and set `BOT_TOKEN`, `WEBHOOK_SECRET`, and the Paymock project token as `PAYMENT_API_TOKEN`. Keep `.dev.vars` local and uncommitted. The Paymock URL, provider name, currency, and numeric currency code are already set in `cloudflare.config.ts`.
-5. Add real tariffs to D1 using the dashboard console. `seed.example.sql` contains demo rows; replace them before use.
-6. Add this bot as a channel administrator with permission to invite and ban members. Register a Telegram webhook at `https://<worker>.<subdomain>.workers.dev/telegram` and include `message`, `callback_query`, and `chat_member` in `allowed_updates`. Set Telegram's `secret_token` to `WEBHOOK_SECRET`.
-7. The bot sends `https://<worker>.<subdomain>.workers.dev/payments/webhook` as the `webHookUrl` on each invoice. No webhook signing secret is needed; the Worker verifies callbacks by reading the invoice through Paymock's authenticated status API.
-8. Replace the remaining placeholders for `CLUB_CHAT_ID`, club text, support URL, and `ADMIN_IDS` in `cloudflare.config.ts`. Store `BOT_TOKEN`, `WEBHOOK_SECRET`, and `PAYMENT_API_TOKEN` as Worker secrets. For an already deployed Worker, the installed Cloudflare CLI docs list `npx wrangler secret put PAYMENT_API_TOKEN --name club-subscription-bot`; Wrangler does not read `cloudflare.config.ts`, so continue using the project `cf` CLI for development and deployment. Deploy with `npm run deploy` when ready. The Worker runs expiry and reminder jobs hourly.
+## Deployment & Webhook
 
-`cloudflare.config.ts` uses the same D1 database ID as the other three bots and a distinct Worker name. Do not create another D1 database for this bot.
+Deploy via Cloudflare Workers (Dashboard GitHub integration or CLI):
 
-## Admin commands
+```bash
+npx cf deploy --secrets-file .dev.vars
+```
 
-- `/admin` — counts, recent revenue, and command guide.
-- `/subscribers` — active members and expiry dates.
-- `/user <tg_id|username>` — find a member.
-- `/payments` — recent payment statuses.
-- `/grant <tg_id> <plan_id>` — grant or extend a plan; records an audit action.
-- `/kick <tg_id>` — revoke access and record an audit action.
+Register your Telegram webhook using **your own** deployed Worker URL:
 
-Only IDs listed in `ADMIN_IDS` can use these commands.
+```bash
+curl -X POST "https://api.telegram.org/bot<BOT_TOKEN>/setWebhook" \
+  -H "Content-Type: application/json" \
+  -d '{"url":"https://<YOUR_WORKER_DOMAIN>/telegram","secret_token":"<WEBHOOK_SECRET>"}'
+```
+
+Health check endpoint:
+
+```text
+GET https://<YOUR_WORKER_DOMAIN>/health
+```
+
+Returns `200 OK` with `{"ok": true, "botId": "...", "db": "ok", "timestamp": "..."}` (or `503` if D1 is unreachable).
+
+## Testing
+
+Unit tests (`tests/club.test.ts`):
+
+```bash
+npm test
+```
+
+## License
+
+[MIT](./LICENSE)
