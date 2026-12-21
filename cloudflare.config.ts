@@ -1,10 +1,21 @@
 import { bindings, defineConfig, triggers } from 'cf/config';
 
+const d1Name = process.env.D1_DATABASE_NAME ?? 'YOUR_D1_DATABASE_NAME';
+const d1Id = process.env.D1_DATABASE_ID ?? 'YOUR_D1_DATABASE_ID';
+const botId = process.env.BOT_ID ?? 'your-bot-id';
+const publicUrl = process.env.PUBLIC_URL ?? 'https://bot.example.com';
+const botDomain = process.env.BOT_DOMAIN;
+const adminIds = process.env.ADMIN_IDS ?? 'YOUR_TELEGRAM_USER_ID';
+const clubChatId = process.env.CLUB_CHAT_ID ?? '-1000000000000';
+const paymentApiBaseUrl = process.env.PAYMENT_API_BASE_URL ?? 'https://payments.example.com';
+const supportUrl = process.env.SUPPORT_URL ?? 'https://t.me/your_support';
+
 export default defineConfig({
   worker: {
     name: 'club-subscription-bot',
     entrypoint: './src/index.ts',
     compatibilityDate: '2026-12-06',
+    ...(botDomain ? { domains: [botDomain] } : {}),
     observability: {
       enabled: true,
       traces: { enabled: true, headSamplingRate: 0.1 },
@@ -12,21 +23,21 @@ export default defineConfig({
     },
     triggers: [triggers.scheduled({ schedule: '0 * * * *' })],
     env: {
-      DB: bindings.d1({ name: 'salon-booking-db', id: 'YOUR_D1_DATABASE_ID' }),
-      BOT_ID: bindings.text('your-bot-id'),
-      PUBLIC_URL: bindings.text('https://bot.example.com'),
+      DB: bindings.d1({ name: d1Name, id: d1Id }),
+      BOT_ID: bindings.text(botId),
+      PUBLIC_URL: bindings.text(publicUrl),
       BOT_TOKEN: bindings.secret(),
       WEBHOOK_SECRET: bindings.secret(),
       PAYMENT_API_TOKEN: bindings.secret(),
-      PAYMENT_API_BASE_URL: bindings.text('https://payments.example.com'),
+      PAYMENT_API_BASE_URL: bindings.text(paymentApiBaseUrl),
       PAYMENT_PROVIDER: bindings.text('paymock'),
       PAYMENT_CURRENCY: bindings.text('UAH'),
       PAYMENT_CURRENCY_CODE: bindings.text('980'),
-      CLUB_CHAT_ID: bindings.text('-1000000000000'),
+      CLUB_CHAT_ID: bindings.text(clubChatId),
       CLUB_TITLE: bindings.text('Клуб спільноти'),
       CLUB_DESCRIPTION: bindings.text('Оберіть тариф, щоб долучитися до закритої спільноти.'),
-      SUPPORT_URL: bindings.text('https://t.me/your_support'),
-      ADMIN_IDS: bindings.text('YOUR_TELEGRAM_USER_ID'),
+      SUPPORT_URL: bindings.text(supportUrl),
+      ADMIN_IDS: bindings.text(adminIds),
       TIME_ZONE: bindings.text('Europe/Kyiv'),
       INVITE_REISSUE_MINUTES: bindings.text('10'),
       AUTO_KICK_ENABLED: bindings.text('false'),
