@@ -13,6 +13,7 @@ export default defineConfig({
     name: 'club-subscription-bot',
     entrypoint: './src/worker-api.ts',
     compatibilityFlags: ['nodejs_compat'],
+    workersDev: true,
     compatibilityDate: '2026-12-06',
     ...(botDomain ? { domains: [botDomain] } : {}),
     observability: {
